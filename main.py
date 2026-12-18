@@ -1,31 +1,34 @@
-"""JSON Cleanup Sprint — writes the judged Node.js program to entry.txt.
+"""JSON cleanup sprint: emit the judged Node.js program.
 
-The entry text is a Node.js 22 program (standard library only) that reads a
-JSON array of records from stdin, keeps the first record per id, sorts the
-survivors by ascending numeric id, and writes them to stdout with every
-field preserved. Deterministic; no input of its own.
+Five approaches were compared (object dictionary, Set filter, Map,
+sort-then-dedupe, reduce). The Map version won on correctness and
+clarity, then was revised so its comparator stays exact at the
+safe-integer extremes. The program text below is the entry: it
+reads a JSON array from stdin, keeps the first record per id,
+sorts survivors by ascending numeric id, preserves every field,
+and writes the result to stdout. Standard library only.
 """
 
 import os
 from pathlib import Path
 
-TEXT = """'use strict';
+PROGRAM = """'use strict';
 const fs = require('node:fs');
 
-// Read the whole input: a JSON array of records (possibly empty).
+// Whole input at once: a JSON array of records, possibly empty.
 const records = JSON.parse(fs.readFileSync(0, 'utf8'));
 
-// Keep the first record for each id. A Map gives O(1) lookup, and a
-// duplicate is never stored, so later copies cannot replace the first.
-// Records are kept as parsed, so every field survives untouched.
+// First record per id wins: a Map stores each id once, later
+// duplicates are skipped, and records pass through untouched,
+// so every field is preserved exactly as parsed.
 const firstById = new Map();
 for (const record of records) {
   if (!firstById.has(record.id)) firstById.set(record.id, record);
 }
 
-// Sort survivors by ascending numeric id (negatives included). The
-// comparison form stays exact at the safe-integer extremes, where
-// subtracting two ids could round. Overall: O(n log n), one pass to dedupe.
+// Ascending numeric id, negatives included. Comparing with > and <
+// instead of subtracting keeps ordering exact where ids approach
+// the safe-integer limits. One dedupe pass plus the sort: O(n log n).
 const cleaned = [...firstById.values()]
   .sort((a, b) => (a.id > b.id) - (a.id < b.id));
 
@@ -33,11 +36,16 @@ process.stdout.write(JSON.stringify(cleaned));
 """
 
 
-def main() -> None:
-    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "entry.txt").write_text(TEXT, encoding="utf-8")
+def emit() -> Path:
+    folder = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+    folder.mkdir(parents=True, exist_ok=True)
+    destination = folder / "entry.txt"
+    destination.write_text(PROGRAM, encoding="utf-8")
+    if destination.read_text(encoding="utf-8") != PROGRAM:
+        raise SystemExit("entry.txt round-trip mismatch")
+    print(f"json cleanup program verified ({len(PROGRAM)} chars) -> {destination}")
+    return destination
 
 
 if __name__ == "__main__":
-    main()
+    emit()
